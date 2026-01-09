@@ -1,0 +1,219 @@
+<?php
+session_start(); // Démarrage de la session pour récupérer l'utilisateur
+include 'connexion.php';
+$message = '';
+
+// Fonction pour générer le numéro de dossier automatique
+function genererNumDossier($conn) {
+    $annee = date('Y');
+    $result = $conn->query("SELECT COUNT(*) as total FROM patient WHERE num_dossier LIKE 'Ds/%/$annee'");
+    $row = $result->fetch_assoc();
+    $compteur = $row['total'] + 1;
+    return sprintf("Ds/%04d/%s", $compteur, $annee);
+}
+
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    $nom = isset($_POST['nom']) ? $_POST['nom'] : '';
+    $postnom = isset($_POST['postnom']) ? $_POST['postnom'] : '';
+    $prenom = isset($_POST['prenom']) ? $_POST['prenom'] : '';
+    $sexe = isset($_POST['sexe']) ? $_POST['sexe'] : '';
+    $etat_civil = isset($_POST['etat_civil']) ? $_POST['etat_civil'] : '';
+    $profession = isset($_POST['profession']) ? $_POST['profession'] : '';
+    $adresse = isset($_POST['adresse']) ? $_POST['adresse'] : '';
+    $telephone = isset($_POST['telephone']) ? $_POST['telephone'] : '';
+    $date_naissance = isset($_POST['date_naissance']) ? $_POST['date_naissance'] : '';
+    $statut_vih = isset($_POST['statut_vih']) ? $_POST['statut_vih'] : '';
+    $num_dossier = isset($_POST['num_dossier']) ? $_POST['num_dossier'] : genererNumDossier($conn);
+    $unite = isset($_POST['unite']) ? $_POST['unite'] : '';
+    $date_enregistrement = isset($_POST['date_enregistrement']) ? $_POST['date_enregistrement'] : '';
+    $description = isset($_POST['description']) ? $_POST['description'] : '';
+    $date_apparition = isset($_POST['date_apparition']) ? $_POST['date_apparition'] : '';
+    $medicament = isset($_POST['medicament']) ? $_POST['medicament'] : '';
+    $gravite = isset($_POST['gravite']) ? $_POST['gravite'] : '';
+    $a_partir = isset($_POST['a_partir']) ? $_POST['a_partir'] : '';
+    $autres_notes = isset($_POST['autres_notes']) ? $_POST['autres_notes'] : '';
+
+    try {
+        // Insertion patient
+        $stmt = $conn->prepare("INSERT INTO patient (nom, postnom, prenom, sexe, profession, etat_civil, adresse, telephone, date_naissance, statut_vih, num_dossier, unite, date_enregistrement, created_at)
+                                VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,NOW())");
+        if (!$stmt) throw new Exception("Erreur SQL patient: " . $conn->error);
+        $stmt->bind_param("sssssssssssss", $nom, $postnom, $prenom, $sexe, $profession, $etat_civil, $adresse, $telephone, $date_naissance, $statut_vih, $num_dossier, $unite, $date_enregistrement);
+        $stmt->execute();
+        $patient_id = $stmt->insert_id;
+        $stmt->close();
+
+        // Insertion effet_indesirable
+        $stmt = $conn->prepare("INSERT INTO effet_indesirable (patient_id, description, date_apparition, medicament, gravite, a_partir, autres_notes)
+                                VALUES (?,?,?,?,?,?,?)");
+        if (!$stmt) throw new Exception("Erreur SQL effet_indesirable: " . $conn->error);
+        $stmt->bind_param("issssss", $patient_id, $description, $date_apparition, $medicament, $gravite, $a_partir, $autres_notes);
+        $stmt->execute();
+        $stmt->close();
+
+        $message = "Enregistrement réussi !";
+    } catch (Exception $e) {
+        $message = "Erreur: " . $e->getMessage();
+    }
+}
+
+// Récupérer les derniers patients pour le datagrid
+$patients_result = $conn->query("SELECT nom, postnom, prenom, num_dossier FROM patient ORDER BY patient_id DESC LIMIT 3");
+?>
+
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>IIIIGestionEffetsIndérableIII</title>
+<style>
+body { font-family: "Segoe UI", Roboto, Arial, sans-serif; margin:16px; background:#f6f7fb; color:#222;}
+.paper { background:#fff; padding:20px; border-radius:8px; max-width:1200px; margin:auto; box-shadow:0 6px 18px rgba(20,30,80,0.08);}
+header h2 { text-align:center; color:#1f6feb; }
+.grid { display:grid; gap:12px; grid-template-columns:1fr 1fr; }
+fieldset { border:1px solid #e2e6ef; padding:18px; border-radius:8px; background:#fff;}
+legend { color:#1f6feb;}
+.row { display:flex; gap:8px; margin-bottom:8px; align-items:center; }
+label { width:160px; color:#666;}
+input[type="text"], input[type="tel"], input[type="date"], select, textarea { flex:1; padding:8px 10px; border:1px solid #cfd8ea; border-radius:6px; font-size:14px; }
+textarea { min-height:80px; resize:vertical;}
+.actions { display:flex; justify-content:flex-end; gap:10px; margin-top:12px;}
+button { padding:10px 14px; border:none; border-radius:6px; cursor:pointer; font-weight:600;}
+.btn-primary { background:#1f6feb; color:white;}
+.message { text-align:center; font-weight:bold; margin-bottom:12px; color:green;}
+table.datagrid { width:100%; border-collapse:collapse; margin-top:20px;}
+table.datagrid th, table.datagrid td { border:1px solid #cfd8ea; padding:8px; text-align:left;}
+table.datagrid th { background:#e9f0ff; }
+
+/* Barre supérieure */
+.topbar {
+    background: #b10000;
+    padding: 12px 25px;
+    color: white;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+}
+/* Nom utilisateur à droite */
+.user-name { font-size: 14px; font-weight: bold; }
+
+/* Menu déroulant */
+.dropdown { position: relative; display: inline-block; }
+.dropbtn { background: #1f4e8c; color: white; padding: 10px 16px; font-size: 16px; border: none; cursor: pointer; }
+.dropdown-content { display: none; position: absolute; left: 0; background-color: white; min-width: 220px; box-shadow: 0px 4px 8px rgba(0,0,0,0.2); z-index: 10; }
+.dropdown-content a { color: #1f4e8c; padding: 10px 12px; text-decoration: none; display: block; font-size: 15px; }
+.dropdown-content a:hover { background-color: #e8edf5; }
+.dropdown:hover .dropdown-content { display: block; }
+/* Sous-menu à droite */
+.dropdown-right { position: relative; }
+.dropdown-right-content { display: none; position: absolute; left: 100%; top: 0; background-color: white; min-width: 200px; box-shadow: 0px 4px 8px rgba(0,0,0,0.2); z-index: 20; }
+.dropdown-right:hover .dropdown-right-content { display: block; }
+.dropdown-right-content a:hover { background-color: #e8edf5; }
+</style>
+</head>
+<body>
+
+<div class="topbar">
+    <!-- Menu à gauche -->
+    <div class="dropdown">
+        <button class="dropbtn">Menu ▼</button>
+        <div class="dropdown-content">
+            <a href="add_user.php">Créer Utilisateur</a>
+            <a href="renseignement_Patient.php">Fiche de renseignement de Patient</a>
+			<a href="fiche_individuel.php">Edition fiche patient</a>
+            <div class="dropdown-right">
+                <a href="#">Gestion Patient</a>
+                <div class="dropdown-right-content">
+                    <a href="form_saisie_Patient.php">Saisie Patient</a>
+                    <a href="form_modification_Patient.php">Modification Patient</a>
+                    <a href="form_consultation_Patient.php">Consultation Patient</a>
+                </div>
+            </div>
+            <a href="logout.php">Déconnexion</a>
+        </div>
+    </div>
+    <!-- Nom utilisateur connecté à droite -->
+    <div class="user-name">
+        <?php echo isset($_SESSION['pseudo']) ? htmlspecialchars($_SESSION['pseudo']) : "Invité"; ?>
+    </div>
+</div>
+
+<div class="paper">
+<header>
+<h2>Fiche d'enregistrement - Patient & Effets indésirables</h2>
+<p style="text-align:center;color:#666;">Remplir tous les champs pertinents</p>
+</header>
+
+<?php if($message): ?>
+<p class="message"><?= htmlspecialchars($message) ?></p>
+<?php endif; ?>
+
+<form id="ficheForm" autocomplete="off" method="post">
+<!-- Points I et II côte à côte -->
+<div class="grid">
+<fieldset>
+<legend>I. Identité du patient</legend>
+<div class="row"><label>Nom :</label><input type="text" name="nom" required></div>
+<div class="row"><label>Postnom :</label><input type="text" name="postnom"></div>
+<div class="row"><label>Prénom :</label><input type="text" name="prenom"></div>
+<div class="row"><label>Sexe :</label>
+<div class="inline">
+<label><input type="radio" name="sexe" value="M" checked> Masculin</label>
+<label><input type="radio" name="sexe" value="F"> Feminin</label>
+</div></div>
+<div class="row"><label>Profession :</label><input type="text" name="profession"></div>
+<div class="row"><label>État civil :</label>
+<select name="etat_civil">
+<option value="">--choisir--</option>
+<option>célibataire</option>
+<option>marié(e)</option>
+<option>divorcé(e)</option>
+<option>veuf(ve)</option>
+</select>
+</div>
+<div class="row"><label>Date de naissance :</label><input type="date" name="date_naissance"></div>
+<div class="row"><label>Téléphone :</label><input type="tel" name="telephone" pattern="[0-9+\s-]{6,20}"></div>
+<div class="row"><label>Adresse :</label><input type="text" name="adresse"></div>
+</fieldset>
+
+<fieldset>
+<legend>II. Information clinique</legend>
+<div class="row"><label>Statut VIH :</label>
+<select name="statut_vih">
+<option value="">--choisir--</option>
+<option>Positif</option>
+<option>Négatif</option>
+<option>Indéterminé</option>
+</select></div>
+<div class="row"><label>Numéro dossier :</label><input type="text" name="num_dossier" value="<?= genererNumDossier($conn) ?>" readonly></div>
+<div class="row"><label>Unité / Zone :</label><input type="text" name="unite"></div>
+<div class="row"><label>Date enregistrement :</label><input type="date" name="date_enregistrement"></div>
+</fieldset>
+</div>
+
+<!-- Point III -->
+<fieldset>
+<legend>III. Signalement du problème / Effet indésirable</legend>
+<div class="row"><label>Description :</label><textarea name="description" required></textarea></div>
+<div class="row"><label>Date apparition :</label><input type="date" name="date_apparition"></div>
+<div class="row"><label>Médicament :</label><input type="text" name="medicament"></div>
+<div class="row"><label>Gravité :</label>
+<select name="gravite">
+<option value="">--choisir--</option>
+<option value="léger">Léger</option>
+<option value="modéré">Modéré</option>
+<option value="sévère">Sévère</option>
+</select>
+</div>
+<div class="row"><label>A partir :</label><input type="date" name="a_partir"></div>
+<div class="row"><label>Autres notes :</label><textarea name="autres_notes"></textarea></div>
+</fieldset>
+
+<div class="actions">
+<button type="submit" class="btn-primary">Enregistrer</button>
+</div>
+</form>
+</div>
+
+</body>
+</html>
